@@ -20,12 +20,17 @@ fi
 # headroom for this until ui is moved to the CPU.
 export QCOM_PRIORITY=12
 
+# Prefer the OS already on this comma so fork installs do not force the AGNOS updater on boot.
 if [ -z "$AGNOS_VERSION" ]; then
-  export AGNOS_VERSION="19.8.1"
+  if [ -r /VERSION ]; then
+    export AGNOS_VERSION="$(tr -d '\n\r' < /VERSION)"
+  else
+    export AGNOS_VERSION="19.8.1"
+  fi
 fi
 
 if [ -z "$AGNOS_ACCEPTED_VERSIONS" ]; then
-  export AGNOS_ACCEPTED_VERSIONS="19.8.1 19.8.2 20.2-starpilot.1 20.2.1 20.5.1 20.5.2"
+  export AGNOS_ACCEPTED_VERSIONS="$AGNOS_VERSION 19.8.1 19.8.2 20.2-starpilot.1 20.2.1 20.5.1 20.5.2"
 fi
 
 export STAGING_ROOT="/data/safe_staging"
