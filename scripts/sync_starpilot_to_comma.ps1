@@ -723,23 +723,50 @@ if ($SourceRemote -notin $remotes) {
   Invoke-Git -Arguments @("remote", "set-url", $SourceRemote, $SourceRepo)
 }
 
-Write-Step "Fetching installer branch metadata"
-Invoke-Git -Arguments @("fetch", $InstallerRemote, $InstallerBranch)
+function Sync-RemoteBranchTrackingRef {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Remote,
+    [Parameter(Mandatory = $true)]
+    [string]$Branch
+  )
 
-if (-not $AllowAnyBase) {
-  & git merge-base --is-ancestor "refs/remotes/$InstallerRemote/$InstallerBranch" $sourceRef
+  $lsRemote = & git ls-remote --heads $Remote "refs/heads/$Branch"
   if ($LASTEXITCODE -ne 0) {
-    throw @"
-$bundleSourceBranch is not based on $InstallerRemote/$InstallerBranch.
-
-This flow expects a StarPilot branch derived from the current installer branch.
-Check out the installer branch first, or rerun with -AllowAnyBase if you really want to override that guard.
-"@
+    throw "git ls-remote --heads $Remote refs/heads/$Branch failed with exit code $LASTEXITCODE"
   }
+  if (-not (($lsRemote | Out-String).Trim())) {
+    return $false
+  }
+
+  Invoke-Git -Arguments @("fetch", "--no-tags", $Remote, "+refs/heads/${Branch}:refs/remotes/${Remote}/${Branch}")
+  return $true
 }
 
 if (-not $SkipPush) {
+  $hasInstallerBranch = $false
+  if (-not $SkipInstallerPush -or -not ($AllowAnyBase -or $ForcePush)) {
+    Write-Step "Fetching installer branch metadata"
+    $hasInstallerBranch = Sync-RemoteBranchTrackingRef -Remote $InstallerRemote -Branch $InstallerBranch
+  }
+
+  if (-not ($AllowAnyBase -or $ForcePush) -and $hasInstallerBranch) {
+    & git merge-base --is-ancestor "refs/remotes/$InstallerRemote/$InstallerBranch" $sourceRef
+    if ($LASTEXITCODE -ne 0) {
+      throw @"
+$bundleSourceBranch is not based on $InstallerRemote/$InstallerBranch.
+
+This flow expects a StarPilot branch derived from the current installer branch.
+Check out the installer branch first, or rerun with -AllowAnyBase (or -ForcePush) if you really want to override that guard.
+"@
+    }
+  }
+
   if (-not $SkipSourcePush) {
+    if ($ForcePush) {
+      Write-Step "Fetching source branch metadata"
+      $null = Sync-RemoteBranchTrackingRef -Remote $SourceRemote -Branch $SourceBranch
+    }
     Write-Step "Pushing $headCommitShort from $bundleSourceBranch to $SourceRemote/$SourceBranch"
     $sourcePushArgs = @("push", $SourceRemote, "$sourceRef`:refs/heads/$SourceBranch")
     if ($ForcePush) {
