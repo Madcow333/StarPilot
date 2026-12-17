@@ -446,9 +446,10 @@ function Invoke-StarPilotDeviceHarden {
 
 function Start-InstalledSoftware {
   # Stop openpilot, clear stale msgq (fork switches corrupt deviceState), re-harden, start.
+  # Run via Invoke-DeviceShellScript so pkill -f never matches its own shell cmdline.
   $deviceStartScript = @'
 set -e
-pkill -9 -f 'launch_chffrplus.sh|system/manager/manager.py|./manager.py|system.updated.updated|selfdrive.pandad.pandad|./pandad|selfdrive.ui.ui|system/ui/text.py|spinner.py|build.py|starpilot\.|the_pond|device_syncd|mapd_wrapper|starpilot_process|galaxy|system\.hardware|camerad|modeld' || true
+pkill -9 -f '[l]aunch_chffrplus.sh|system/manager/[m]anager.py|\./[m]anager.py|system\.updated\.[u]pdated|selfdrive\.pandad\.[p]andad|\./[p]andad|selfdrive\.[u]i\.ui|openpilot\.selfdrive\.[u]i\.ui|system/ui/[t]ext.py|[s]pinner.py|[b]uild.py|[s]tarpilot\.|[s]unnylink|the_[p]ond|[d]evice_syncd|[m]apd_wrapper|[s]tarpilot_process|[g]alaxy|system\.[h]ardware|[c]amerad|[m]odeld' || true
 sleep 1
 # Stale /dev/shm/msgq_* after fork switch leaves UI on "start the car" with ignition on.
 rm -f /dev/shm/msgq_*
@@ -470,15 +471,14 @@ sudo -u comma bash -lc 'cd __DEVICE_PATH__ && nohup ./launch_openpilot.sh >/tmp/
 '@
 
   $deviceStartScript = $deviceStartScript.Replace("__DEVICE_PATH__", $DevicePath)
-  $deviceStartScript = $deviceStartScript.Replace("`r`n", "`n")
-  Invoke-Adb -Arguments @("shell", $deviceStartScript) -TimeoutSeconds $AdbRestartTimeoutSeconds
+  Invoke-DeviceShellScript -ScriptText $deviceStartScript -RemotePath "/data/fork-manager-start.sh"
 }
 
 function Wait-ForSoftwareReady {
   param([int]$TimeoutSeconds = 180, [int]$HoldSeconds = 60)
 
   return Wait-ForkManagerSustainedHealth -GetProcessList {
-    Get-AdbOutput -Arguments @("shell", "pgrep -af 'manager.py|selfdrive.ui.ui|selfdrive.pandad.pandad|./pandad' || true") -TimeoutSeconds $AdbProbeTimeoutSeconds
+    Get-AdbOutput -Arguments @("shell", "ps -eo pid=,args= | grep -E '[m]anager\.py|selfdrive\.[u]i\.ui|selfdrive\.pandad\.[p]andad|\./[p]andad|[t]ext\.py' | grep -v 'sh -c' || true") -TimeoutSeconds $AdbProbeTimeoutSeconds
   } -Patterns @{
     manager = "manager\.py"
     ui = "selfdrive\.ui\.ui"
